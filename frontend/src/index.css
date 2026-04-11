@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-navy: #0A0F1E;
+  --color-cyan: #00D4FF;
+  --color-amber: #F59E0B;
+  --color-red: #EF4444;
+  --color-green: #10B981;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--color-navy);
+  color: #e5e7eb;
+  font-family: 'Inter', system-ui, sans-serif;
+  margin: 0;
+  padding: 0;
+}
+
+/* Subtle grid overlay for depth */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(0, 212, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 212, 255, 0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+/* Monospace for data values */
+.font-mono {
+  font-family: 'IBM Plex Mono', 'DM Mono', monospace;
+}
+
+/* Display serif for headers */
+.font-display {
+  font-family: 'Playfair Display', 'Instrument Serif', serif;
+}
+
+/* Sharp borders — no border-radius on data elements */
+.data-border {
+  border: 1px solid rgba(0, 212, 255, 0.2);
+  border-radius: 2px;
+}
+
+/* Citation highlight */
+.citation {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.7rem;
+  color: rgba(0, 212, 255, 0.7);
+  cursor: help;
+}
+
+/* Pulse animation for flagged items */
+@keyframes pulse-red {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+.pulse-red {
+  animation: pulse-red 2s ease-in-out infinite;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0D1426;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 212, 255, 0.3);
+  border-radius: 1px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 212, 255, 0.5);
+}
