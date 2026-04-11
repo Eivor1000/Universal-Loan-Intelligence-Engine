@@ -24,13 +24,14 @@ import os
 import re
 from typing import Optional
 
-import anthropic
+from groq import Groq
+import groq as groq_module
 
 from models.report_schema import Contradiction, RatioResult, SpecialistFindings
 
 logger = logging.getLogger(__name__)
 
-_ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+_GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
 _MAX_TOKENS = 3000
 
 _SYSTEM_PROMPT = (
@@ -137,11 +138,11 @@ def detect_contradictions(
     Returns:
         List of Contradiction objects, ordered by severity (MATERIAL first).
     """
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    api_key = os.environ.get("GROQ_API_KEY", "")
     if not api_key:
-        raise EnvironmentError("ANTHROPIC_API_KEY is not set.")
+        raise EnvironmentError("GROQ_API_KEY is not set.")
 
-    client = anthropic.Anthropic(api_key=api_key)
+    client = Groq(api_key=api_key)
 
     user_prompt = _USER_TEMPLATE.format(
         ratio_summary=_build_ratio_summary(ratios),
@@ -149,18 +150,20 @@ def detect_contradictions(
         document_excerpt=combined_text[:40_000],
     )
 
-    logger.info("Calling Claude %s for contradiction detection", _ANTHROPIC_MODEL)
+    logger.info("Calling Groq %s for contradiction detection", _GROQ_MODEL)
 
     try:
-        message = client.messages.create(
-            model=_ANTHROPIC_MODEL,
+        response = client.chat.completions.create(
+            model=_GROQ_MODEL,
             max_tokens=_MAX_TOKENS,
-            system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_prompt}],
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
         )
-        raw = message.content[0].text
-    except anthropic.APIError as exc:
-        logger.error("Claude API error in contradiction_detector: %s", exc)
+        raw = response.choices[0].message.content
+    except groq_module.APIError as exc:
+        logger.error("Groq API error in contradiction_detector: %s", exc)
         return []
 
     try:

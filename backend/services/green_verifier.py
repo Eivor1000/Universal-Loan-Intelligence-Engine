@@ -24,14 +24,15 @@ import re
 import uuid
 from typing import Optional
 
-import anthropic
+from groq import Groq
+import groq as groq_module
 
 from constants.eu_taxonomy_rules import get_criteria_for_sector
 from models.report_schema import GreenClaim, RiskLevel, SpecialistFindings
 
 logger = logging.getLogger(__name__)
 
-_ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+_GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
 _MAX_TOKENS = 4000
 
 # ---------------------------------------------------------------------------
@@ -142,11 +143,11 @@ def verify_green_claims(
     Returns:
         SpecialistFindings with per-claim assessments and an overall risk rating.
     """
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    api_key = os.environ.get("GROQ_API_KEY", "")
     if not api_key:
-        raise EnvironmentError("ANTHROPIC_API_KEY is not set.")
+        raise EnvironmentError("GROQ_API_KEY is not set.")
 
-    client = anthropic.Anthropic(api_key=api_key)
+    client = Groq(api_key=api_key)
     criteria_text = _build_criteria_text(sector)
 
     user_prompt = _USER_TEMPLATE.format(
@@ -155,18 +156,20 @@ def verify_green_claims(
         document_text=combined_text[:90_000],
     )
 
-    logger.info("Calling Claude %s for green claim verification", _ANTHROPIC_MODEL)
+    logger.info("Calling Groq %s for green claim verification", _GROQ_MODEL)
 
     try:
-        message = client.messages.create(
-            model=_ANTHROPIC_MODEL,
+        response = client.chat.completions.create(
+            model=_GROQ_MODEL,
             max_tokens=_MAX_TOKENS,
-            system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_prompt}],
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
         )
-        raw = message.content[0].text
-    except anthropic.APIError as exc:
-        logger.error("Claude API error in green_verifier: %s", exc)
+        raw = response.choices[0].message.content
+    except groq_module.APIError as exc:
+        logger.error("Groq API error in green_verifier: %s", exc)
         return SpecialistFindings(greenwashing_risk_rating=RiskLevel.HIGH)
 
     try:

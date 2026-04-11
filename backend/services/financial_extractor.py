@@ -23,14 +23,15 @@ import os
 import re
 from typing import Optional
 
-import anthropic
+from groq import Groq
+import groq as groq_module
 
 from constants.metric_dictionary import get_metric_definitions_prompt
 from models.financial_schema import ExtractedFinancials, MetricValue, YearlyFinancials
 
 logger = logging.getLogger(__name__)
 
-_ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+_GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
 _MAX_TOKENS_EXTRACTION = 4000
 
 # ---------------------------------------------------------------------------
@@ -183,16 +184,16 @@ def extract_financials(
         On any extraction error, partial results are returned with errors logged
         in `extraction_errors`.
     """
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    api_key = os.environ.get("GROQ_API_KEY", "")
     if not api_key:
-        raise EnvironmentError("ANTHROPIC_API_KEY is not set.")
+        raise EnvironmentError("GROQ_API_KEY is not set.")
 
-    client = anthropic.Anthropic(api_key=api_key)
+    client = Groq(api_key=api_key)
     user_prompt = _build_user_prompt(combined_text, document_names)
 
     logger.info(
-        "Calling Claude %s for financial extraction (%d chars input)",
-        _ANTHROPIC_MODEL,
+        "Calling Groq %s for financial extraction (%d chars input)",
+        _GROQ_MODEL,
         len(user_prompt),
     )
 
@@ -200,16 +201,18 @@ def extract_financials(
     raw_response = ""
 
     try:
-        message = client.messages.create(
-            model=_ANTHROPIC_MODEL,
+        response = client.chat.completions.create(
+            model=_GROQ_MODEL,
             max_tokens=_MAX_TOKENS_EXTRACTION,
-            system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_prompt}],
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
         )
-        raw_response = message.content[0].text
+        raw_response = response.choices[0].message.content
         logger.debug("Raw extraction response (first 500 chars): %s", raw_response[:500])
-    except anthropic.APIError as exc:
-        logger.error("Claude API error during financial extraction: %s", exc)
+    except groq_module.APIError as exc:
+        logger.error("Groq API error during financial extraction: %s", exc)
         return ExtractedFinancials(years={}, extraction_errors=[f"API error: {exc}"])
 
     # --- Parse and validate JSON response ---

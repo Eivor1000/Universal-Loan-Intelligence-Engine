@@ -18,7 +18,8 @@ import logging
 import os
 import re
 
-import anthropic
+from groq import Groq
+import groq as groq_module
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -27,7 +28,7 @@ from services.vector_store import retrieve
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+_GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
 _MAX_TOKENS_CHAT = 2000
 
 _SYSTEM_PROMPT = (
@@ -110,21 +111,23 @@ def chat_query(body: dict) -> JSONResponse:
     context_str = "\n\n".join(context_parts)
     user_prompt = _USER_TEMPLATE.format(context=context_str, question=question)
 
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    api_key = os.environ.get("GROQ_API_KEY", "")
     if not api_key:
-        raise HTTPException(status_code=500, detail="ANTHROPIC_API_KEY is not configured.")
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY is not configured.")
 
     try:
-        client = anthropic.Anthropic(api_key=api_key)
-        message = client.messages.create(
-            model=_ANTHROPIC_MODEL,
+        client = Groq(api_key=api_key)
+        response = client.chat.completions.create(
+            model=_GROQ_MODEL,
             max_tokens=_MAX_TOKENS_CHAT,
-            system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_prompt}],
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
         )
-        answer = message.content[0].text
-    except anthropic.APIError as exc:
-        logger.error("Claude API error in chat: %s", exc)
+        answer = response.choices[0].message.content
+    except groq_module.APIError as exc:
+        logger.error("Groq API error in chat: %s", exc)
         raise HTTPException(status_code=502, detail=f"LLM API error: {exc}") from exc
 
     logger.info("Chat query answered: session=%s question_len=%d", session_id, len(question))

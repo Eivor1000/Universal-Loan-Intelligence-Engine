@@ -33,7 +33,8 @@ import os
 import re
 from typing import Optional
 
-import anthropic
+from groq import Groq
+import groq as groq_module
 
 from models.loan_schema import LoanClassification
 from models.financial_schema import ExtractedFinancials
@@ -44,7 +45,7 @@ from models.report_schema import (
 
 logger = logging.getLogger(__name__)
 
-_ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+_GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
 _MAX_TOKENS_REPORT = 8000
 
 _SYSTEM_PROMPT = (
@@ -266,9 +267,9 @@ def generate_report(
         RiskReport — fully populated, ready to be returned by the API.
     """
     contradictions = contradictions or []
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    api_key = os.environ.get("GROQ_API_KEY", "")
     if not api_key:
-        raise EnvironmentError("ANTHROPIC_API_KEY is not set.")
+        raise EnvironmentError("GROQ_API_KEY is not set.")
 
     risk_rating   = _determine_risk_rating(ratios, specialist_findings, contradictions)
     recommendation = _determine_recommendation(risk_rating, ratios)
@@ -296,17 +297,19 @@ def generate_report(
 
     report_text = ""
     try:
-        client = anthropic.Anthropic(api_key=api_key)
-        message = client.messages.create(
-            model=_ANTHROPIC_MODEL,
+        client = Groq(api_key=api_key)
+        response = client.chat.completions.create(
+            model=_GROQ_MODEL,
             max_tokens=_MAX_TOKENS_REPORT,
-            system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_prompt}],
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
         )
-        report_text = message.content[0].text
+        report_text = response.choices[0].message.content
         logger.info("Report narrative generated (%d chars)", len(report_text))
-    except anthropic.APIError as exc:
-        logger.error("Claude API error in report_generator: %s", exc)
+    except groq_module.APIError as exc:
+        logger.error("Groq API error in report_generator: %s", exc)
         report_text = f"Report generation failed: {exc}"
 
     sections = _parse_sections(report_text)

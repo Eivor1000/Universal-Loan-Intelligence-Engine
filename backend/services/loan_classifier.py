@@ -27,13 +27,14 @@ import os
 import re
 from typing import Optional
 
-import anthropic
+from groq import Groq
+import groq as groq_module
 
 from models.loan_schema import ConfidenceLevel, LoanClassification, LoanType
 
 logger = logging.getLogger(__name__)
 
-_ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5")
+_GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
 _MAX_TOKENS_CLASSIFICATION = 2000
 
 # ---------------------------------------------------------------------------
@@ -151,31 +152,33 @@ def classify_loan(loan_text: str) -> LoanClassification:
         On API error, returns a LOW-confidence GENERAL_CORPORATE classification
         with the error recorded in `classification_error`.
     """
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    api_key = os.environ.get("GROQ_API_KEY", "")
     if not api_key:
-        raise EnvironmentError("ANTHROPIC_API_KEY is not set.")
+        raise EnvironmentError("GROQ_API_KEY is not set.")
 
-    client = anthropic.Anthropic(api_key=api_key)
+    client = Groq(api_key=api_key)
     user_prompt = _build_user_prompt(loan_text)
 
     logger.info(
-        "Calling Claude %s for loan classification (%d chars input)",
-        _ANTHROPIC_MODEL,
+        "Calling Groq %s for loan classification (%d chars input)",
+        _GROQ_MODEL,
         len(user_prompt),
     )
 
     raw_response = ""
     try:
-        message = client.messages.create(
-            model=_ANTHROPIC_MODEL,
+        response = client.chat.completions.create(
+            model=_GROQ_MODEL,
             max_tokens=_MAX_TOKENS_CLASSIFICATION,
-            system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_prompt}],
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
         )
-        raw_response = message.content[0].text
+        raw_response = response.choices[0].message.content
         logger.debug("Raw classification response: %s", raw_response[:400])
-    except anthropic.APIError as exc:
-        logger.error("Claude API error during loan classification: %s", exc)
+    except groq_module.APIError as exc:
+        logger.error("Groq API error during loan classification: %s", exc)
         return LoanClassification(
             loan_type=LoanType.GENERAL_CORPORATE,
             confidence=ConfidenceLevel.LOW,
