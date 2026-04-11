@@ -97,7 +97,7 @@ export default function UploadPage({ onSession }) {
       {/* Main */}
       <main className="flex-1 flex flex-col items-center justify-center px-6 py-12">
         <div className="w-full max-w-3xl">
-          <div className="text-center mb-10">
+          <div className="text-center mb-10 fade-in">
             <h2 className="text-3xl font-bold text-white mb-3">Upload Loan Documents</h2>
             <p className="text-slate-400 max-w-xl mx-auto text-sm leading-relaxed">
               Upload financial statements, the loan agreement, and any supporting documents.

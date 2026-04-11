@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import UploadPage from './pages/UploadPage'
 import ProcessingPage from './pages/ProcessingPage'
 import ReportPage from './pages/ReportPage'
+import ErrorBoundary from './components/ErrorBoundary'
 
 const SESSION_KEY = 'lie_session_id'
 const RESULTS_KEY = 'lie_results'
@@ -18,6 +19,7 @@ export default function App() {
   }
 
   return (
+    <ErrorBoundary>
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<UploadPage onSession={handleSession} />} />
@@ -40,5 +42,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
+    </ErrorBoundary>
   )
 }

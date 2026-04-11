@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileText, ChevronRight } from 'lucide-react'
+import { FileText, ChevronRight, MessageSquare } from 'lucide-react'
 import RiskBadge from '../components/RiskBadge'
 import RatioCard from '../components/RatioCard'
 import GreenClaimsTable from '../components/GreenClaimsTable'
+import ChatInterface from '../components/ChatInterface'
 
 export default function ReportPage({ sessionId, resultsKey }) {
   const navigate = useNavigate()
@@ -11,6 +12,7 @@ export default function ReportPage({ sessionId, resultsKey }) {
   const results = raw ? JSON.parse(raw) : null
 
   const [activeIdx, setActiveIdx] = useState(0)
+  const [chatOpen, setChatOpen] = useState(false)
 
   if (!results) {
     return (
@@ -86,6 +88,17 @@ export default function ReportPage({ sessionId, resultsKey }) {
           >
             New Analysis
           </button>
+          <button
+            onClick={() => setChatOpen(o => !o)}
+            className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded border transition-colors ${
+              chatOpen
+                ? 'bg-violet-600/20 text-violet-300 border-violet-500/40'
+                : 'text-slate-400 border-white/10 hover:text-white hover:border-white/20'
+            }`}
+          >
+            <MessageSquare size={12} />
+            Q&amp;A
+          </button>
         </div>
       </header>
 
@@ -136,7 +149,7 @@ export default function ReportPage({ sessionId, resultsKey }) {
         </aside>
 
         {/* Main content */}
-        <main className="flex-1 overflow-y-auto px-8 py-8 max-w-4xl">
+        <main className="flex-1 overflow-y-auto px-8 py-8 max-w-4xl fade-in">
           {activeSection ? (
             <>
               <h3 className="text-white font-bold text-xl mb-5">{activeSection.title}</h3>
@@ -169,6 +182,13 @@ export default function ReportPage({ sessionId, resultsKey }) {
             <p className="text-slate-500 text-sm">Select a section from the sidebar.</p>
           )}
         </main>
+
+        {/* Right — chat panel */}
+        {chatOpen && (
+          <aside className="w-80 flex-shrink-0 border-l border-white/10 flex flex-col bg-slate-950/50">
+            <ChatInterface sessionId={sessionId} onClose={() => setChatOpen(false)} />
+          </aside>
+        )}
       </div>
     </div>
   )
