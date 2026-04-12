@@ -65,7 +65,7 @@ The following features are implemented and working:
 
 - Python 3.10 or higher
 - Node.js 18 or higher
-- An Anthropic API key
+- A Groq API key (free at [console.groq.com](https://console.groq.com))
 
 ### 1. Clone the repository
 
@@ -250,7 +250,6 @@ loan-intelligence-engine/
 │   │   │   ├── RatioCard.jsx
 │   │   │   ├── RiskBadge.jsx
 │   │   │   ├── GreenClaimsTable.jsx
-│   │   │   ├── CitationTooltip.jsx
 │   │   │   └── ChatInterface.jsx
 │   │   └── services/
 │   │       └── api.js
