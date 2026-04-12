@@ -44,7 +44,7 @@ The following features are implemented and working:
 |---|---|
 | Backend language | Python 3.10+ |
 | Backend framework | FastAPI |
-| LLM | Anthropic Claude (`claude-sonnet-4-20250514`) via `anthropic` Python SDK |
+| LLM | Groq (`llama-3.3-70b-versatile`) via `groq` Python SDK |
 | PDF extraction | pdfplumber, PyMuPDF (pymupdf) |
 | Vector database | ChromaDB (local persistent mode) |
 | Embeddings | sentence-transformers (`all-MiniLM-L6-v2`) |
@@ -100,11 +100,11 @@ cp .env.example .env
 Open `.env` and set:
 
 ```
-ANTHROPIC_API_KEY=your_anthropic_api_key_here
-UPLOAD_DIR=/tmp/loan_engine_sessions
+GROQ_API_KEY=your_groq_api_key_here
+GROQ_MODEL=llama-3.3-70b-versatile
 ```
 
-Do not commit your `.env` file. It is already listed in `.gitignore`. Never include real API keys in any committed file.
+Get a free Groq API key at https://console.groq.com. Do not commit your `.env` file. It is already listed in `.gitignore`. Never include real API keys in any committed file.
 
 ### 4. Start the backend server
 
@@ -276,7 +276,7 @@ loan-intelligence-engine/
 ## Limitations
 
 - PDF extraction depends on the document having a text layer. Scanned image-based PDFs without an embedded OCR layer will return no extracted text.
-- All LLM calls require a valid Anthropic API key with sufficient quota. The system uses `claude-sonnet-4-20250514` throughout.
+- All LLM calls require a valid Groq API key. The system uses `llama-3.3-70b-versatile` by default (configurable via `GROQ_MODEL`).
 - Session files are stored in the local filesystem under `UPLOAD_DIR`. This is not suitable for multi-server deployment without shared storage.
 - ChromaDB runs in local persistent mode. Multi-instance horizontal scaling would require migration to a hosted vector database.
 - Sector benchmark data is a static JSON file sourced from Damodaran Online at time of build. It does not auto-update.
@@ -299,8 +299,8 @@ loan-intelligence-engine/
 All required environment variables are listed in `.env.example`:
 
 ```
-ANTHROPIC_API_KEY=       # Your Anthropic API key — required for all LLM calls
-UPLOAD_DIR=              # Path for temporary session file storage (default: /tmp/loan_engine_sessions)
+GROQ_API_KEY=            # Your Groq API key — required for all LLM calls (get one free at console.groq.com)
+GROQ_MODEL=              # Groq model to use (default: llama-3.3-70b-versatile)
 ```
 
 Copy `.env.example` to `.env` before running the backend. Never commit `.env` or any file containing real credentials.
