@@ -336,16 +336,6 @@ chat.py                 ← RAG Q&A grounded in uploaded documents only
 
 ---
 
-## Future Improvements
-
-- OCR support (e.g., Tesseract or Azure Document Intelligence) for scanned PDF documents that lack an embedded text layer
-- Real Estate, Trade Finance, and Infrastructure specialist verification modules (the architecture is already plug-in compatible via the conditional module pattern)
-- Hosted vector database integration (e.g., Pinecone, Weaviate) for multi-instance deployment
-- Automated annual refresh of Damodaran sector benchmark data
-- Batch processing mode for portfolio-level analysis across multiple borrowers simultaneously
-
----
-
 ## Environment Variables
 
 All required environment variables are listed in `.env.example`:
