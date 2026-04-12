@@ -250,6 +250,7 @@ loan-intelligence-engine/
 │   │   │   ├── RatioCard.jsx
 │   │   │   ├── RiskBadge.jsx
 │   │   │   ├── GreenClaimsTable.jsx
+│   │   │   ├── ErrorBoundary.jsx
 │   │   │   └── ChatInterface.jsx
 │   │   └── services/
 │   │       └── api.js
@@ -272,6 +273,58 @@ loan-intelligence-engine/
 
 ---
 
+## Technical Depth
+
+### AI and ML technologies used
+
+**Large Language Model — Groq (`llama-3.3-70b-versatile`)**
+
+Groq's hosted LLM inference is used for three distinct tasks: structured financial metric extraction from PDF text, loan type classification from agreement clauses, and credit memo narrative generation. Groq was chosen for its high-throughput free-tier API, which allows a multi-step LLM pipeline to complete within a 60-second target without per-token cost during development and judging. The LLM is explicitly constrained to extraction and narrative tasks — it performs no arithmetic, preventing hallucinated numbers.
+
+**Retrieval-Augmented Generation — ChromaDB + sentence-transformers (`all-MiniLM-L6-v2`)**
+
+The conversational Q&A interface uses RAG to ground every answer exclusively in the uploaded documents. PDF text is chunked, embedded with a lightweight sentence-transformer model, and stored in a per-session ChromaDB vector collection. At query time, the top-k most semantically similar chunks are retrieved and injected into the prompt context. This prevents the LLM from drawing on general training knowledge — a critical requirement in a regulated financial setting where an uncited answer could mislead a credit decision.
+
+**Rule-based EU Taxonomy verification**
+
+Green loan ESG claims are checked against EU Taxonomy technical screening criteria encoded as deterministic Python rules in `constants/eu_taxonomy_rules.py`. A rule-based approach was chosen over an LLM-based one because the criteria are precise and numerical (e.g., ">= 55% revenue from qualifying activities") — not subject to interpretation. This makes the verification fully auditable and reproducible across runs.
+
+**LLM-free ratio engine**
+
+All 10 financial ratios and trend analysis are computed using pure Python arithmetic with no LLM involvement. Removing the LLM from the calculation step eliminates hallucination risk on numerical outputs, which is the highest-stakes component of a credit assessment. The LLM only writes the surrounding narrative after the numbers are already computed and validated.
+
+### Data flow
+
+```
+PDF uploads
+    │
+    ▼
+pdf_extractor.py        ← pdfplumber extracts text + tables with page-number metadata
+    │
+    ▼
+financial_extractor.py  ← Groq LLM extracts 18 financial metrics (each with page citation)
+    │
+    ▼
+loan_classifier.py      ← Groq LLM classifies loan type from agreement clauses
+    │
+    ▼
+ratio_engine.py         ← Pure arithmetic: 10 ratios, trend flags, sector benchmarks
+    │
+    ├─ (Green Loan)  → green_verifier.py   ← EU Taxonomy check + contradiction detection
+    └─ (Social Loan) → social_verifier.py  ← KPI + covenant check
+    │
+    ▼
+report_generator.py     ← Groq LLM writes 9-section credit memo with full citations
+    │
+    ▼
+vector_store.py         ← ChromaDB stores document chunks for RAG chat
+    │
+    ▼
+chat.py                 ← RAG Q&A grounded in uploaded documents only
+```
+
+---
+
 ## Limitations
 
 - PDF extraction depends on the document having a text layer. Scanned image-based PDFs without an embedded OCR layer will return no extracted text.
@@ -285,10 +338,10 @@ loan-intelligence-engine/
 
 ## Future Improvements
 
-- OCR support (e.g., Tesseract or Azure Document Intelligence) for scanned PDF documents
-- Real Estate, Trade Finance, and Infrastructure specialist verification modules (the architecture is already plug-in compatible)
-- Hosted vector database integration for multi-instance deployment
-- Automated annual refresh of Damodaran benchmark data
+- OCR support (e.g., Tesseract or Azure Document Intelligence) for scanned PDF documents that lack an embedded text layer
+- Real Estate, Trade Finance, and Infrastructure specialist verification modules (the architecture is already plug-in compatible via the conditional module pattern)
+- Hosted vector database integration (e.g., Pinecone, Weaviate) for multi-instance deployment
+- Automated annual refresh of Damodaran sector benchmark data
 - Batch processing mode for portfolio-level analysis across multiple borrowers simultaneously
 
 ---
