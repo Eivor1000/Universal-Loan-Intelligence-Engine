@@ -110,7 +110,7 @@ Do not add any keys beyond those specified above.
 
 def _build_user_prompt(loan_text: str) -> str:
     """Assemble the user-turn prompt, trimming text to context window limits."""
-    snippet = loan_text[:80_000]  # ~20k tokens — sufficient for most loan agreements
+    snippet = loan_text[:22_000]  # trimmed to fit Groq free tier 12k TPM limit
     return _USER_TEMPLATE.format(loan_text=snippet)
 
 
@@ -166,25 +166,40 @@ def classify_loan(loan_text: str) -> LoanClassification:
     )
 
     raw_response = ""
-    try:
-        response = client.chat.completions.create(
-            model=_GROQ_MODEL,
-            max_tokens=_MAX_TOKENS_CLASSIFICATION,
-            messages=[
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-        )
-        raw_response = response.choices[0].message.content
-        logger.debug("Raw classification response: %s", raw_response[:400])
-    except groq_module.APIError as exc:
-        logger.error("Groq API error during loan classification: %s", exc)
+    import time
+    for attempt in range(3):
+        try:
+            response = client.chat.completions.create(
+                model=_GROQ_MODEL,
+                max_tokens=_MAX_TOKENS_CLASSIFICATION,
+                messages=[
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+            )
+            raw_response = response.choices[0].message.content
+            logger.debug("Raw classification response: %s", raw_response[:400])
+            break
+        except groq_module.RateLimitError as exc:
+            wait = 5 * (attempt + 1)
+            logger.warning("Rate limit in loan_classifier (attempt %d/3), retrying in %ds", attempt + 1, wait)
+            time.sleep(wait)
+        except groq_module.APIError as exc:
+            logger.error("Groq API error during loan classification: %s", exc)
+            return LoanClassification(
+                loan_type=LoanType.GENERAL_CORPORATE,
+                confidence=ConfidenceLevel.LOW,
+                basis="Classification failed — API error.",
+                modules_to_activate=_MODULE_MAP[LoanType.GENERAL_CORPORATE],
+                classification_error=str(exc),
+            )
+    else:
         return LoanClassification(
             loan_type=LoanType.GENERAL_CORPORATE,
             confidence=ConfidenceLevel.LOW,
-            basis="Classification failed — API error.",
+            basis="Classification failed — rate limit after retries.",
             modules_to_activate=_MODULE_MAP[LoanType.GENERAL_CORPORATE],
-            classification_error=str(exc),
+            classification_error="Rate limit exceeded after 3 retries",
         )
 
     # --- Parse and validate JSON response ---

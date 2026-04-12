@@ -10,13 +10,14 @@ Each session directory lives at: {UPLOAD_DIR}/{session_id}/
 Files are named with a sanitised version of their original filename.
 """
 
+import json
 import os
 import re
 import uuid
 import logging
-from typing import List
+from typing import List, Optional
 
-from fastapi import APIRouter, File, UploadFile, HTTPException
+from fastapi import APIRouter, File, Form, UploadFile, HTTPException
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,10 @@ def _sanitise_filename(filename: str) -> str:
 
 
 @router.post("")
-async def upload_documents(files: List[UploadFile] = File(...)) -> JSONResponse:
+async def upload_documents(
+    files: List[UploadFile] = File(...),
+    categories: Optional[str] = Form(None),
+) -> JSONResponse:
     """
     Accept uploaded PDF/CSV files, save them to a new session directory,
     and return the session_id.
@@ -76,12 +80,21 @@ async def upload_documents(files: List[UploadFile] = File(...)) -> JSONResponse:
                 ),
             )
 
+    # Parse category list (one per file, same order)
+    cat_list: list[str] = []
+    if categories:
+        try:
+            cat_list = json.loads(categories)
+        except (json.JSONDecodeError, TypeError):
+            pass
+
     session_id = str(uuid.uuid4())
     session_dir = os.path.join(_get_upload_dir(), session_id)
     os.makedirs(session_dir, exist_ok=True)
 
     saved = []
-    for upload in files:
+    manifest: dict[str, str] = {}  # filename -> category
+    for idx, upload in enumerate(files):
         safe_name = _sanitise_filename(upload.filename or "upload")
         dest_path = os.path.join(session_dir, safe_name)
 
@@ -96,14 +109,23 @@ async def upload_documents(files: List[UploadFile] = File(...)) -> JSONResponse:
         with open(dest_path, "wb") as fh:
             fh.write(content)
 
+        cat = cat_list[idx] if idx < len(cat_list) else "unknown"
+        manifest[safe_name] = cat
+
         saved.append(
             {
                 "name": safe_name,
                 "original_name": upload.filename,
                 "size_bytes": len(content),
+                "category": cat,
             }
         )
-        logger.info("Saved '%s' (%d bytes) to session %s", safe_name, len(content), session_id)
+        logger.info("Saved '%s' (%d bytes, category=%s) to session %s", safe_name, len(content), cat, session_id)
+
+    # Write manifest so pipeline knows which file is which
+    manifest_path = os.path.join(session_dir, "_manifest.json")
+    with open(manifest_path, "w") as mf:
+        json.dump(manifest, mf)
 
     return JSONResponse(
         content={

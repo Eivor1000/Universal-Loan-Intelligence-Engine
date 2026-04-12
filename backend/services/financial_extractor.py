@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Optional
 
 from groq import Groq
@@ -116,11 +117,62 @@ Do not add extra keys or commentary outside the JSON object.
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+_FINANCIAL_SCAN_KEYWORDS = [
+    "revenue", "ebitda", "ebit", "net income", "net profit", "gross profit",
+    "total assets", "total liabilities", "total equity", "cash flow",
+    "interest expense", "earnings per share", "profit before tax",
+    "operating profit", "cost of sales", "debt", "capital expenditure",
+    "current assets", "current liabilities", "trade receivables",
+    "trade payables", "inventory", "depreciation", "free cash flow",
+    "net debt", "balance sheet", "income statement", "financial statements",
+    "consolidated statement", "profit and loss",
+]
+
+
+def _select_financial_text(combined_text: str, max_chars: int = 20_000) -> str:
+    """Pick the most financially-relevant sections from the combined text.
+
+    Instead of naively slicing the first N characters (which are often cover
+    pages and table of contents), we score 2000-char windows by keyword hits
+    and return the highest-scoring ones in document order.
+    """
+    if len(combined_text) <= max_chars:
+        return combined_text
+
+    chunk_size = 2000
+    scored: list[tuple[int, int, str]] = []
+    text_lower = combined_text.lower()
+
+    for start in range(0, len(combined_text), chunk_size):
+        window = combined_text[start : start + chunk_size]
+        window_lower = text_lower[start : start + chunk_size]
+        score = sum(1 for kw in _FINANCIAL_SCAN_KEYWORDS if kw in window_lower)
+        scored.append((score, start, window))
+
+    # Sort by score descending, keep top chunks that fit in budget
+    scored.sort(key=lambda x: x[0], reverse=True)
+    selected: list[tuple[int, str]] = []
+    total = 0
+    for score, start, chunk in scored:
+        if score == 0:
+            break
+        if total + len(chunk) > max_chars:
+            break
+        selected.append((start, chunk))
+        total += len(chunk)
+
+    if not selected:
+        return combined_text[:max_chars]
+
+    # Re-sort by document position to maintain reading order
+    selected.sort(key=lambda x: x[0])
+    return "\n...\n".join(chunk for _, chunk in selected)
+
+
 def _build_user_prompt(combined_text: str, document_names: list[str]) -> str:
     """Assemble the full user-turn prompt."""
     doc_list = "\n".join(f"  - {n}" for n in document_names)
-    # Trim to avoid exceeding context window; 100k chars ~ 25k tokens — well within Claude's window
-    text_snippet = combined_text[:100_000]
+    text_snippet = _select_financial_text(combined_text, max_chars=20_000)
     return _USER_TEMPLATE.format(
         metric_definitions=get_metric_definitions_prompt(),
         document_names=doc_list,
@@ -200,20 +252,28 @@ def extract_financials(
     errors: list[str] = []
     raw_response = ""
 
-    try:
-        response = client.chat.completions.create(
-            model=_GROQ_MODEL,
-            max_tokens=_MAX_TOKENS_EXTRACTION,
-            messages=[
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-        )
-        raw_response = response.choices[0].message.content
-        logger.debug("Raw extraction response (first 500 chars): %s", raw_response[:500])
-    except groq_module.APIError as exc:
-        logger.error("Groq API error during financial extraction: %s", exc)
-        return ExtractedFinancials(years={}, extraction_errors=[f"API error: {exc}"])
+    for attempt in range(3):
+        try:
+            response = client.chat.completions.create(
+                model=_GROQ_MODEL,
+                max_tokens=_MAX_TOKENS_EXTRACTION,
+                messages=[
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+            )
+            raw_response = response.choices[0].message.content
+            logger.debug("Raw extraction response (first 500 chars): %s", raw_response[:500])
+            break
+        except groq_module.RateLimitError as exc:
+            wait = 5 * (attempt + 1)
+            logger.warning("Groq rate limit hit (attempt %d/3), retrying in %ds: %s", attempt + 1, wait, exc)
+            time.sleep(wait)
+        except groq_module.APIError as exc:
+            logger.error("Groq API error during financial extraction: %s", exc)
+            return ExtractedFinancials(years={}, extraction_errors=[f"API error: {exc}"])
+    else:
+        return ExtractedFinancials(years={}, extraction_errors=["Rate limit exceeded after 3 retries."])
 
     # --- Parse and validate JSON response ---
     try:

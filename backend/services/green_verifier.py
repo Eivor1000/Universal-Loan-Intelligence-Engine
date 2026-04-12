@@ -33,7 +33,7 @@ from models.report_schema import GreenClaim, RiskLevel, SpecialistFindings
 logger = logging.getLogger(__name__)
 
 _GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-_MAX_TOKENS = 4000
+_MAX_TOKENS = 2000
 
 # ---------------------------------------------------------------------------
 # Prompt
@@ -153,23 +153,33 @@ def verify_green_claims(
     user_prompt = _USER_TEMPLATE.format(
         sector=sector or "Unknown",
         criteria_text=criteria_text,
-        document_text=combined_text[:90_000],
+        document_text=combined_text[:18_000],
     )
 
     logger.info("Calling Groq %s for green claim verification", _GROQ_MODEL)
 
-    try:
-        response = client.chat.completions.create(
-            model=_GROQ_MODEL,
-            max_tokens=_MAX_TOKENS,
-            messages=[
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-        )
-        raw = response.choices[0].message.content
-    except groq_module.APIError as exc:
-        logger.error("Groq API error in green_verifier: %s", exc)
+    import time
+    raw = ""
+    for attempt in range(3):
+        try:
+            response = client.chat.completions.create(
+                model=_GROQ_MODEL,
+                max_tokens=_MAX_TOKENS,
+                messages=[
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+            )
+            raw = response.choices[0].message.content
+            break
+        except groq_module.RateLimitError as exc:
+            wait = 5 * (attempt + 1)
+            logger.warning("Rate limit in green_verifier (attempt %d/3), retrying in %ds", attempt + 1, wait)
+            time.sleep(wait)
+        except groq_module.APIError as exc:
+            logger.error("Groq API error in green_verifier: %s", exc)
+            return SpecialistFindings(greenwashing_risk_rating=RiskLevel.HIGH)
+    else:
         return SpecialistFindings(greenwashing_risk_rating=RiskLevel.HIGH)
 
     try:

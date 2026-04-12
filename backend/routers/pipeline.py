@@ -18,8 +18,10 @@ GET /api/pipeline/status/{session_id}
   confirms whether a report already exists for the session.
 """
 
+import json
 import logging
 import os
+import time
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
@@ -67,15 +69,36 @@ def run_pipeline(body: dict) -> JSONResponse:
     all_files = [
         os.path.join(session_dir, f)
         for f in os.listdir(session_dir)
-        if os.path.isfile(os.path.join(session_dir, f))
+        if os.path.isfile(os.path.join(session_dir, f)) and not f.startswith("_")
     ]
     pdf_files = {os.path.splitext(f)[0].split(os.sep)[-1]: f
                  for f in all_files if f.lower().endswith(".pdf")}
-    loan_agreement_path = next(
-        (p for name, p in pdf_files.items()
-         if any(kw in name.lower() for kw in ("loan", "agreement", "facility", "term"))),
-        next(iter(pdf_files.values()), None) if pdf_files else None,
-    )
+
+    # Read manifest to identify document categories
+    manifest: dict[str, str] = {}
+    manifest_path = os.path.join(session_dir, "_manifest.json")
+    if os.path.isfile(manifest_path):
+        with open(manifest_path) as mf:
+            manifest = json.load(mf)
+
+    # Identify loan agreement — prefer manifest, fall back to filename keywords
+    loan_agreement_path = None
+    supporting_doc_path = None
+    for name, path in pdf_files.items():
+        fname = os.path.basename(path)
+        cat = manifest.get(fname, "")
+        if cat == "loan_agreement":
+            loan_agreement_path = path
+        elif cat == "supporting_doc":
+            supporting_doc_path = path
+
+    if not loan_agreement_path:
+        # Fallback: match by filename keywords
+        loan_agreement_path = next(
+            (p for name, p in pdf_files.items()
+             if any(kw in name.lower() for kw in ("loan", "agreement", "facility", "term"))),
+            next(iter(pdf_files.values()), None) if pdf_files else None,
+        )
 
     if not pdf_files:
         raise HTTPException(status_code=422, detail="No PDF files found in session. Upload at least one PDF.")
@@ -99,10 +122,13 @@ def run_pipeline(body: dict) -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         logger.warning("Vector store embedding failed (non-fatal): %s", exc)
 
-    # ── Step 3: Extract financials ─────────────────────────────────────────
+    # ── Step 3: Extract financials (Groq LLM call) ──────────────────────
     financials = extract_financials(combined_text, list(pdf_files.keys()))
 
-    # ── Step 4: Classify loan ──────────────────────────────────────────────
+    # Pace Groq calls to stay within free-tier TPM limits
+    time.sleep(3)
+
+    # ── Step 4: Classify loan (Groq LLM call) ─────────────────────────
     classification = classify_loan(loan_text)
 
     # ── Step 5: Compute ratios ────────────────────────────────────────────
@@ -113,16 +139,29 @@ def run_pipeline(body: dict) -> JSONResponse:
     contradictions = []
     modules = classification.modules_to_activate
 
+    # Build specialist text: supporting doc gets priority, then combined
+    specialist_text = combined_text
+    if supporting_doc_path:
+        sup_doc_name = os.path.splitext(os.path.basename(supporting_doc_path))[0]
+        sup_pages = all_docs.get(sup_doc_name, [])
+        sup_text = "\n\n".join(p.get("text", "") for p in sup_pages)
+        if sup_text.strip():
+            specialist_text = sup_text + "\n\n" + combined_text
+
     if "green_verifier" in modules:
-        specialist_findings = verify_green_claims(combined_text, financials.sector)
+        time.sleep(3)
+        specialist_findings = verify_green_claims(specialist_text, financials.sector)
     elif "social_verifier" in modules:
-        specialist_findings = verify_social_claims(combined_text, financials.sector)
+        time.sleep(3)
+        specialist_findings = verify_social_claims(specialist_text, financials.sector)
 
     if "contradiction_detector" in modules and specialist_findings:
+        time.sleep(3)
         contradictions = detect_contradictions(combined_text, ratios, specialist_findings)
         specialist_findings.contradictions = contradictions
 
-    # ── Step 7: Generate report ───────────────────────────────────────────
+    # ── Step 7: Generate report (Groq LLM call) ──────────────────────────
+    time.sleep(3)
     report = generate_report(
         session_id=session_id,
         financials=financials,

@@ -20,8 +20,6 @@ import logging
 from typing import Optional
 
 import chromadb
-from chromadb.config import Settings
-from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +35,7 @@ _EMBEDDING_MODEL_NAME = "all-MiniLM-L6-v2"
 
 # Module-level singletons (lazy-loaded)
 _chroma_client: Optional[chromadb.PersistentClient] = None
-_embedding_model: Optional[SentenceTransformer] = None
+_embedding_model: Optional[object] = None
 
 
 def _get_client() -> chromadb.PersistentClient:
@@ -47,17 +45,21 @@ def _get_client() -> chromadb.PersistentClient:
         os.makedirs(_CHROMA_DIR, exist_ok=True)
         _chroma_client = chromadb.PersistentClient(
             path=_CHROMA_DIR,
-            settings=Settings(anonymized_telemetry=False),
+            settings=chromadb.Settings(anonymized_telemetry=False),
         )
     return _chroma_client
 
 
-def _get_embedding_model() -> SentenceTransformer:
+def _get_embedding_model():
     """Return the shared SentenceTransformer model, loading it if needed."""
     global _embedding_model
     if _embedding_model is None:
+        from sentence_transformers import SentenceTransformer  # lazy import — avoids slow PyTorch DLL load at startup
         logger.info("Loading embedding model '%s'...", _EMBEDDING_MODEL_NAME)
-        _embedding_model = SentenceTransformer(_EMBEDDING_MODEL_NAME)
+        try:
+            _embedding_model = SentenceTransformer(_EMBEDDING_MODEL_NAME, device="cpu", model_kwargs={"low_cpu_mem_usage": False})
+        except TypeError:
+            _embedding_model = SentenceTransformer(_EMBEDDING_MODEL_NAME, device="cpu")
     return _embedding_model
 
 
@@ -89,7 +91,11 @@ def _chunk_text(text: str) -> list[str]:
         if chunk:
             chunks.append(chunk)
 
-        start = end - _CHUNK_OVERLAP
+        # Ensure start always advances to avoid infinite loop
+        new_start = end - _CHUNK_OVERLAP
+        if new_start <= start:
+            new_start = end
+        start = new_start
 
     return chunks
 
@@ -216,11 +222,16 @@ def retrieve(query: str, session_id: str, top_k: int = 5) -> list[dict]:
         logger.warning("No ChromaDB collection found for session %s", session_id)
         return []
 
+    doc_count = collection.count()
+    if doc_count == 0:
+        logger.warning("ChromaDB collection for session %s is empty", session_id)
+        return []
+
     query_embedding = model.encode([query], show_progress_bar=False).tolist()[0]
 
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=min(top_k, collection.count()),
+        n_results=min(top_k, doc_count),
         include=["documents", "metadatas", "distances"],
     )
 

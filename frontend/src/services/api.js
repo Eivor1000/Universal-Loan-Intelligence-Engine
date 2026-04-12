@@ -4,9 +4,14 @@ const api = axios.create({
   baseURL: '/api',
 })
 
-export async function uploadDocuments(files) {
+export async function uploadDocuments(categorisedFiles) {
   const formData = new FormData()
-  files.forEach(f => formData.append('files', f))
+  const categories = []
+  for (const { file, category } of categorisedFiles) {
+    formData.append('files', file)
+    categories.push(category)
+  }
+  formData.append('categories', JSON.stringify(categories))
   const { data } = await api.post('/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
@@ -15,7 +20,7 @@ export async function uploadDocuments(files) {
 
 export async function runPipeline(sessionId) {
   const { data } = await api.post('/pipeline/run', { session_id: sessionId }, {
-    timeout: 180000,
+    timeout: 600000,
   })
   return data
 }

@@ -32,7 +32,7 @@ from models.report_schema import Contradiction, RatioResult, SpecialistFindings
 logger = logging.getLogger(__name__)
 
 _GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-_MAX_TOKENS = 3000
+_MAX_TOKENS = 2000
 
 _SYSTEM_PROMPT = (
     "You are a forensic credit analyst trained to detect inconsistencies between "
@@ -147,7 +147,7 @@ def detect_contradictions(
     user_prompt = _USER_TEMPLATE.format(
         ratio_summary=_build_ratio_summary(ratios),
         claims_summary=_build_claims_summary(specialist_findings),
-        document_excerpt=combined_text[:40_000],
+        document_excerpt=combined_text[:10_000],
     )
 
     logger.info("Calling Groq %s for contradiction detection", _GROQ_MODEL)

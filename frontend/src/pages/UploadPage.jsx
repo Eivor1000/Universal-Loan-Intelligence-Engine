@@ -55,9 +55,9 @@ export default function UploadPage({ onSession }) {
   }, [])
 
   const allFiles = [
-    ...files.financial_statements,
-    ...files.loan_agreement,
-    ...files.supporting_doc,
+    ...files.financial_statements.map(f => ({ file: f, category: 'financial_statements' })),
+    ...files.loan_agreement.map(f => ({ file: f, category: 'loan_agreement' })),
+    ...files.supporting_doc.map(f => ({ file: f, category: 'supporting_doc' })),
   ]
 
   const canSubmit = files.financial_statements.length > 0 && files.loan_agreement.length > 0

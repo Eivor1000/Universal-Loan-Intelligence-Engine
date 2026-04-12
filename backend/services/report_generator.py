@@ -46,7 +46,7 @@ from models.report_schema import (
 logger = logging.getLogger(__name__)
 
 _GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
-_MAX_TOKENS_REPORT = 8000
+_MAX_TOKENS_REPORT = 3000
 
 _SYSTEM_PROMPT = (
     "You are a senior credit analyst at NatWest writing a formal credit risk memorandum. "
@@ -296,21 +296,31 @@ def generate_report(
     )
 
     report_text = ""
-    try:
-        client = Groq(api_key=api_key)
-        response = client.chat.completions.create(
-            model=_GROQ_MODEL,
-            max_tokens=_MAX_TOKENS_REPORT,
-            messages=[
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-        )
-        report_text = response.choices[0].message.content
-        logger.info("Report narrative generated (%d chars)", len(report_text))
-    except groq_module.APIError as exc:
-        logger.error("Groq API error in report_generator: %s", exc)
-        report_text = f"Report generation failed: {exc}"
+    import time
+    client = Groq(api_key=api_key)
+    for attempt in range(3):
+        try:
+            response = client.chat.completions.create(
+                model=_GROQ_MODEL,
+                max_tokens=_MAX_TOKENS_REPORT,
+                messages=[
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+            )
+            report_text = response.choices[0].message.content
+            logger.info("Report narrative generated (%d chars)", len(report_text))
+            break
+        except groq_module.RateLimitError as exc:
+            wait = 5 * (attempt + 1)
+            logger.warning("Rate limit in report_generator (attempt %d/3), retrying in %ds", attempt + 1, wait)
+            time.sleep(wait)
+        except groq_module.APIError as exc:
+            logger.error("Groq API error in report_generator: %s", exc)
+            report_text = f"Report generation failed: {exc}"
+            break
+    else:
+        report_text = "Report generation failed: rate limit exceeded after retries."
 
     sections = _parse_sections(report_text)
 
